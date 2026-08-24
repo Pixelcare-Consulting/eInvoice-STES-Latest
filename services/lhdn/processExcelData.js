@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { logRawToJson, logLhdnMapping } = require('./excelLogger');
 const { mapToLHDNFormat, assertMaxLength } = require('./lhdnMapper');
-const { isPlaceholderRefId } = require('./documentReferenceUtils');
+const { isPlaceholderRefId, shouldAcceptAdditionalDocRefRow } = require('./documentReferenceUtils');
 
 /**
  * Constants for Excel field mapping and default values
@@ -48,6 +48,7 @@ const PARTY_SCHEME_TYPES = {
 };
 
 const IDENTITY_SCHEME_IDS = new Set(['BRN', 'NRIC', 'PASSPORT', 'ARMY']);
+
 const MALAYSIAN_STATE_CODES = new Set([
   '01', '02', '03', '04', '05', '06', '07', '08', '09',
   '10', '11', '12', '13', '14', '15', '16', '17'
@@ -347,7 +348,9 @@ const processExcelData = (rawData) => {
       const collectAdditionalDocumentReferences = (headerRow, dataRows, currentIndex) => {
         const additionalRefs = [];
         const invoiceNo = headerRow.Invoice;
-        const seenKeys = new Set(); // Track id|type|description to prevent duplicates
+        // Deduplicate by Excel row index only. Content-identical refs from different
+        // rows (e.g. two intentional NA slots) must both be kept for PDF slot order.
+        const seenRowIndexes = new Set();
         
         if (!invoiceNo) {
           return additionalRefs;
@@ -458,16 +461,15 @@ const processExcelData = (rawData) => {
             
             const documentDescription = findFieldValue(row, possibleDescNames) || '';
             
-            // Only add if we have at least an ID and it's not a duplicate
+            // Only add if we have at least an ID and this Excel row was not already scanned
             if (additionalDocRef) {
               const refId = String(additionalDocRef).trim();
               const refType = documentType ? String(documentType).trim() : '';
               const refDescription = documentDescription ? String(documentDescription).trim() : '';
-              const dedupeKey = `${refId}|${refType}|${refDescription}`;
 
-              // Skip exact duplicates (same id + type + description)
-              if (seenKeys.has(dedupeKey)) {
-                logStep('Skipping duplicate AdditionalDocumentReference', {
+              // Skip if this rowIndex was already processed (invoice-range + near-header double-scan)
+              if (!shouldAcceptAdditionalDocRefRow(seenRowIndexes, rowIndex)) {
+                logStep('Skipping already-scanned AdditionalDocumentReference row', {
                   rowIndex,
                   id: refId,
                   type: refType,
@@ -482,7 +484,6 @@ const processExcelData = (rawData) => {
                 description: refDescription
               };
 
-              seenKeys.add(dedupeKey);
               additionalRefs.push(refEntry);
               
               // Debug logging

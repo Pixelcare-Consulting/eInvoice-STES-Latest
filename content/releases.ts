@@ -19,6 +19,19 @@ export interface ReleaseNote {
  */
 export const releases: ReleaseNote[] = [
   {
+    version: '1.2.6',
+    date: '2026-08-24',
+    title: 'Invoice PDF blank reference lines',
+    notes: [
+      {
+        type: 'fix',
+        items: [
+          'Invoice PDF copies now keep blank (NA) reference lines in place, so purchase order and delivery order numbers stay in the correct slots when more than one line is NA.',
+        ],
+      },
+    ],
+  },
+  {
     version: '1.2.5',
     date: '2026-08-20',
     title: 'Invoice PDF refresh',

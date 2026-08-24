@@ -1,6 +1,7 @@
 const {
   normalizeSubmitDocRef,
-  mapAdditionalDocRefsToPdfSlots
+  mapAdditionalDocRefsToPdfSlots,
+  shouldAcceptAdditionalDocRefRow
 } = require('./documentReferenceUtils');
 
 describe('normalizeSubmitDocRef', () => {
@@ -48,6 +49,20 @@ describe('mapAdditionalDocRefsToPdfSlots', () => {
     ]);
   });
 
+  it('maps ARINV129048 double-NA then DO by positional slots', () => {
+    const input = [
+      { id: 'CIF', description: 'NA' },
+      { id: 'CIF', description: 'NA' },
+      { id: 'CIF', description: '128899' }
+    ];
+
+    expect(mapAdditionalDocRefsToPdfSlots(input)).toEqual([
+      { label: 'Exemption Cert. No.', id: 'Not Applicable' },
+      { label: 'Cust. P/O No.', id: 'Not Applicable' },
+      { label: 'Cust. D/O No.', id: '128899' }
+    ]);
+  });
+
   it('does not reclassify PO-like values by content for CIF style', () => {
     const input = [
       { id: 'CIF', description: 'NA' },
@@ -82,5 +97,31 @@ describe('mapAdditionalDocRefsToPdfSlots', () => {
       { label: 'Cust. P/O No.', id: 'Not Applicable' },
       { label: 'Cust. D/O No.', id: 'Not Applicable' }
     ]);
+  });
+});
+
+describe('shouldAcceptAdditionalDocRefRow', () => {
+  it('keeps two content-identical NA rows from different Excel row indexes', () => {
+    const seenRowIndexes = new Set();
+    const rows = [
+      { rowIndex: 10, id: 'CIF', type: 'BR', description: 'NA' },
+      { rowIndex: 11, id: 'CIF', type: 'BR', description: 'NA' },
+      { rowIndex: 12, id: 'CIF', type: 'BR', description: '128899' }
+    ];
+
+    const kept = rows.filter((row) =>
+      shouldAcceptAdditionalDocRefRow(seenRowIndexes, row.rowIndex)
+    );
+
+    expect(kept).toHaveLength(3);
+    expect(kept.map((r) => r.description)).toEqual(['NA', 'NA', '128899']);
+  });
+
+  it('blocks double-scanning the same rowIndex', () => {
+    const seenRowIndexes = new Set();
+
+    expect(shouldAcceptAdditionalDocRefRow(seenRowIndexes, 10)).toBe(true);
+    expect(shouldAcceptAdditionalDocRefRow(seenRowIndexes, 10)).toBe(false);
+    expect(shouldAcceptAdditionalDocRefRow(seenRowIndexes, 11)).toBe(true);
   });
 });

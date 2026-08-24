@@ -144,6 +144,21 @@ const isRealBillReference = (value) => {
   return !isPlaceholderRefId(value);
 };
 
+/**
+ * Excel AdditionalDocumentReference dedupe: keep each rowIndex once.
+ * Content-identical refs from different rows (e.g. two NA slots) are both kept.
+ * @param {Set<number>} seenRowIndexes
+ * @param {number} rowIndex
+ * @returns {boolean} true if this row should be accepted (first time seen)
+ */
+const shouldAcceptAdditionalDocRefRow = (seenRowIndexes, rowIndex) => {
+  if (seenRowIndexes.has(rowIndex)) {
+    return false;
+  }
+  seenRowIndexes.add(rowIndex);
+  return true;
+};
+
 module.exports = {
   CERT_PO_DO_DOCUMENT_TYPE,
   PDF_DOC_REF_SLOTS,
@@ -155,5 +170,6 @@ module.exports = {
   classifyExcelDoPattern,
   normalizeSubmitDocRef,
   mapAdditionalDocRefsToPdfSlots,
-  isRealBillReference
+  isRealBillReference,
+  shouldAcceptAdditionalDocRefRow
 };
