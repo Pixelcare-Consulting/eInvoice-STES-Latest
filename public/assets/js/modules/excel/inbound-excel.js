@@ -44,8 +44,20 @@ class ToastManager {
     static show(message, type = 'success') {
         this.init();
 
+        const typeClass = type === 'success'
+            ? 'bg-success text-white'
+            : type === 'warning'
+                ? 'bg-warning text-dark'
+                : 'bg-danger text-white';
+        const icon = type === 'success'
+            ? 'bi-check-circle'
+            : type === 'warning'
+                ? 'bi-exclamation-triangle'
+                : 'bi-x-circle';
+        const delay = type === 'success' ? 3000 : 8000;
+
         const toastElement = document.createElement('div');
-        toastElement.className = `toast align-items-center border-0 ${type === 'success' ? 'bg-success' : 'bg-danger'} text-white`;
+        toastElement.className = `toast align-items-center border-0 ${typeClass}`;
         toastElement.setAttribute('role', 'alert');
         toastElement.setAttribute('aria-live', 'assertive');
         toastElement.setAttribute('aria-atomic', 'true');
@@ -54,10 +66,10 @@ class ToastManager {
         const toastContent = `
             <div class="d-flex">
                 <div class="toast-body">
-                    <i class="bi ${type === 'success' ? 'bi-check-circle' : 'bi-x-circle'} me-2"></i>
-                    ${message}
+                    <i class="bi ${icon} me-2"></i>
+                    ${this.escapeHtml(message)}
                 </div>
-                <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
+                <button type="button" class="btn-close ${type === 'warning' ? '' : 'btn-close-white'} me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
             </div>
         `;
         toastElement.innerHTML = toastContent;
@@ -67,7 +79,7 @@ class ToastManager {
         const toast = new bootstrap.Toast(toastElement, {
             animation: true,
             autohide: true,
-            delay: 3000
+            delay
         });
 
         toast.show();
@@ -76,6 +88,15 @@ class ToastManager {
         toastElement.addEventListener('hidden.bs.toast', () => {
             toastElement.remove();
         });
+    }
+
+    static escapeHtml(value) {
+        return String(value ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
     }
 }
 
@@ -361,7 +382,7 @@ class InvoiceTableManager {
                 return;
             }
 
-            step.classList.remove('processing', 'completed', 'error');
+            step.classList.remove('processing', 'completed', 'error', 'warning');
             step.classList.add(status);
 
             const statusEl = step.querySelector('.modern-step-status');
@@ -377,6 +398,9 @@ class InvoiceTableManager {
                         break;
                     case 'completed':
                         circle.innerHTML = '<i class="fas fa-check"></i>';
+                        break;
+                    case 'warning':
+                        circle.innerHTML = '<i class="fas fa-exclamation-triangle"></i>';
                         break;
                     case 'error':
                         circle.innerHTML = '<i class="fas fa-times"></i>';
@@ -401,22 +425,43 @@ class InvoiceTableManager {
 
         const buildRefreshToast = (data) => {
             const backfill = data.backfill || {};
-            let toastMessage = `Synced ${data.count || 0} document(s) from LHDN.`;
+            const parts = [`Synced ${data.count || 0} document(s) from LHDN.`];
+
             if (backfill.successCount > 0) {
-                toastMessage += ` Backfilled ${backfill.successCount} stuck outbound invoice(s).`;
+                parts.push(`Copied ${backfill.successCount} missing invoice(s) into Inbound.`);
             } else if (backfill.processed === 0) {
-                toastMessage += ' No missing outbound rows to backfill.';
+                parts.push('No missing outbound rows to backfill.');
             }
+
+            if (backfill.pendingCount > 0) {
+                parts.push(`${backfill.pendingCount} still validating — refresh again shortly.`);
+            }
+
             if (backfill.failedCount > 0) {
-                toastMessage += ` ${backfill.failedCount} backfill failure(s).`;
+                const failures = Array.isArray(backfill.failures) ? backfill.failures : [];
+                const details = failures
+                    .filter((item) => item && item.invoice_number)
+                    .map((item) => `${item.invoice_number}${item.reason ? ` (${item.reason})` : ''}`)
+                    .join('; ');
+                parts.push(details
+                    ? `${backfill.failedCount} could not be copied: ${details}.`
+                    : `${backfill.failedCount} backfill failure(s).`);
             }
+
             if (backfill.remaining > 0) {
-                toastMessage += ` ${backfill.remaining} still queued — click Refresh again.`;
+                parts.push(`${backfill.remaining} still queued — click Refresh again.`);
+            }
+
+            let type = 'success';
+            if (backfill.failedCount > 0) {
+                type = 'error';
+            } else if (backfill.pendingCount > 0) {
+                type = 'warning';
             }
 
             return {
-                message: toastMessage,
-                type: backfill.failedCount > 0 ? 'warning' : 'success'
+                message: parts.join(' '),
+                type
             };
         };
 

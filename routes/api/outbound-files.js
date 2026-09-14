@@ -5008,13 +5008,13 @@ router.post('/sync-status', async (req, res) => {
 
 /**
  * Backfill inbound records for stuck outbound submissions.
- * Polls LHDN for each Submitted/Processing record and upserts WP_INBOUND_STATUS.
- * Optional: ?after_invoice=ARINV128682 or body.after_invoice
+ * Copies Valid UUID rows and polls LHDN for in-progress submissions into WP_INBOUND_STATUS.
+ * Optional: ?after_invoice= or body.after_invoice to keep a prefix cutoff; default is last 31 days.
  */
 router.post('/backfill-inbound', auth.isApiAuthenticated, async (req, res) => {
     try {
-        const afterInvoice = req.query.invoice_number || req.query.after_invoice || req.body?.after_invoice || req.body?.invoice_number || 'ARINV128682';
-        console.log(`[backfill-inbound] Starting backfill for invoices after ${afterInvoice}`);
+        const afterInvoice = req.query.invoice_number || req.query.after_invoice || req.body?.after_invoice || req.body?.invoice_number || undefined;
+        console.log(`[backfill-inbound] Starting backfill${afterInvoice ? ` for invoices after ${afterInvoice}` : ' for the last 31 days'}`);
 
         const maxCount = parseInt(req.query.max_count || req.body?.max_count, 10) || undefined;
         const backfill = await backfillStuckOutbound(req, { afterInvoice, maxCount });
@@ -5036,15 +5036,19 @@ router.post('/backfill-inbound', auth.isApiAuthenticated, async (req, res) => {
         }
 
         const successCount = backfill.successCount || 0;
+        const pendingCount = backfill.pendingCount || 0;
+        const failedCount = backfill.failedCount || 0;
         const total = backfill.processed || 0;
         res.json({
-            success: true,
+            success: failedCount === 0,
             message: total === 0
                 ? 'No stuck outbound records found'
-                : `Backfill completed: ${successCount}/${total} succeeded`,
+                : `Backfill completed: ${successCount} copied, ${pendingCount} pending, ${failedCount} failed`,
             backfill,
             processed: total,
             successCount,
+            pendingCount,
+            failedCount,
             afterInvoice
         });
     } catch (error) {

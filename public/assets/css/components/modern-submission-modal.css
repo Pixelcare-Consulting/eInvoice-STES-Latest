@@ -389,6 +389,28 @@
     color: #ef4444;
 }
 
+.modern-step.warning {
+    border-color: #d97706 !important;
+    background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%) !important;
+    box-shadow: 0 4px 12px rgba(217, 119, 6, 0.15) !important;
+}
+
+.modern-step.warning .modern-step-circle {
+    background: linear-gradient(135deg, #d97706 0%, #b45309 100%) !important;
+    border-color: #d97706 !important;
+    color: white !important;
+    box-shadow: 0 4px 12px rgba(217, 119, 6, 0.3) !important;
+}
+
+.modern-step.warning .modern-step-title {
+    color: #1f2937 !important;
+    font-weight: 600 !important;
+}
+
+.modern-step.warning .modern-step-status {
+    color: #d97706 !important;
+}
+
 /* Modern Spinner */
 .modern-spinner {
     width: 20px;

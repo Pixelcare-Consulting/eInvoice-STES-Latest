@@ -1681,13 +1681,14 @@ async function runInboundRefresh(req, { onProgress } = {}) {
         processed: 0,
         successCount: 0,
         failedCount: 0,
+        pendingCount: 0,
         remaining: 0,
         failures: []
     };
 
     try {
         const { backfillStuckOutbound } = require('../../services/lhdn/inboundSync.service');
-        const afterInvoice = req.body?.after_invoice || req.query?.after_invoice || 'ARINV128682';
+        const afterInvoice = req.body?.after_invoice || req.query?.after_invoice || undefined;
 
         progress('step', {
             step: 4,
@@ -1704,6 +1705,8 @@ async function runInboundRefresh(req, { onProgress } = {}) {
                     message = `Backfilling ${current} of ${total} — ${invoice_number}...`;
                 } else if (status === 'success') {
                     message = `Backfilled ${invoice_number} (${current}/${total})`;
+                } else if (status === 'pending') {
+                    message = `${invoice_number} still validating (${current}/${total})`;
                 } else {
                     message = `Failed to backfill ${invoice_number} (${current}/${total})`;
                 }
@@ -1714,15 +1717,16 @@ async function runInboundRefresh(req, { onProgress } = {}) {
 
                 progress('step', {
                     step: 4,
-                    status: current === total && status !== 'processing' ? 'completed' : 'processing',
-                    message,
-                    ...data
+                    ...data,
+                    status: 'processing',
+                    message
                 });
                 progress('progress', {
+                    ...data,
                     percent: backfillPercent,
                     step: 4,
-                    message,
-                    ...data
+                    status: 'processing',
+                    message
                 });
             }
         });
@@ -1732,17 +1736,23 @@ async function runInboundRefresh(req, { onProgress } = {}) {
                 ? 'Backfill skipped (polling disabled)'
                 : 'No missing outbound rows to backfill';
             progress('step', { step: 4, status: 'completed', message: skipMessage });
-        } else if (backfill.failedCount === 0) {
+        } else if (backfill.failedCount > 0) {
             progress('step', {
                 step: 4,
-                status: 'completed',
-                message: `Backfilled ${backfill.successCount} of ${backfill.processed} record(s)`
+                status: 'error',
+                message: `Backfill done: ${backfill.successCount} copied, ${backfill.pendingCount} pending, ${backfill.failedCount} failed`
+            });
+        } else if (backfill.pendingCount > 0) {
+            progress('step', {
+                step: 4,
+                status: 'warning',
+                message: `Backfill done: ${backfill.successCount} copied, ${backfill.pendingCount} still validating`
             });
         } else {
             progress('step', {
                 step: 4,
                 status: 'completed',
-                message: `Backfill done: ${backfill.successCount} succeeded, ${backfill.failedCount} failed`
+                message: `Backfilled ${backfill.successCount} of ${backfill.processed} record(s)`
             });
         }
     } catch (backfillError) {

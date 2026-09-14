@@ -19,6 +19,31 @@ export interface ReleaseNote {
  */
 export const releases: ReleaseNote[] = [
   {
+    version: '1.2.7',
+    date: '2026-09-14',
+    title: 'Inbound refresh for new invoices',
+    notes: [
+      {
+        type: 'feature',
+        items: [
+          'Newly submitted invoices and credit notes now show in Inbound after you click Refresh, even when MyInvois is still finishing a few of them.',
+        ],
+      },
+      {
+        type: 'improvement',
+        items: [
+          'Refresh now names invoices that could not be copied and tells you when some are still validating, instead of a generic error after a successful sync.',
+        ],
+      },
+      {
+        type: 'fix',
+        items: [
+          'Valid invoices that were missing from Inbound after Refresh are copied in correctly, including credit notes that were previously skipped.',
+        ],
+      },
+    ],
+  },
+  {
     version: '1.2.6',
     date: '2026-08-24',
     title: 'Invoice PDF blank reference lines',

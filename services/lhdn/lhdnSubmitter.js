@@ -19,6 +19,10 @@ const {
   isRateLimitError,
   isRetryableError
 } = require('./lhdnRequestGovernor');
+const {
+  classifySubmissionOverallStatus,
+  normalizeSubmissionOverallStatus
+} = require('./submissionStatus');
 
 async function getLHDNConfig() {
     const config = await prisma.wP_CONFIGURATION.findFirst({
@@ -1005,6 +1009,7 @@ class LHDNSubmitter {
 
         let attempts = config.maxPollRetries;
         let lastError;
+        let sawInProgress = false;
         const url = `${lhdnConfig.baseUrl}/api/v1.0/documentsubmissions/${submissionUid}`;
 
         while (attempts > 0) {
@@ -1012,7 +1017,7 @@ class LHDNSubmitter {
             console.log(`[Polling] Attempt for ${submissionUid}:`, url);
 
             const response = await axios.get(url, {
-              params: { pageNo: 1, pageSize: 10 },
+              params: { pageNo: 1, pageSize: 100 },
               headers: {
                 'Authorization': `Bearer ${token}`,
                 'Content-Type': 'application/json'
@@ -1024,34 +1029,41 @@ class LHDNSubmitter {
 
             if (response.status === 200 && response.data) {
               if (response.data.overallStatus) {
-                const status = response.data.overallStatus;
-                const lowerStatus = status.toLowerCase();
-                if (lowerStatus === 'valid' || lowerStatus === 'invalid' || lowerStatus === 'partially valid') {
+                const classified = classifySubmissionOverallStatus(response.data.overallStatus);
+                if (classified.isFinal) {
                   const documentSummary = response.data.documentSummary?.[0];
                   return {
                     success: true,
                     data: response.data,
-                    status: lowerStatus,
+                    status: classified.canonical,
                     documentCount: response.data.documentCount || 1,
                     longId: documentSummary?.longId || 'NA',
                     documentDetails: documentSummary || {}
                   };
                 }
-                if (lowerStatus === 'in progress') {
+                if (classified.isPending) {
+                  sawInProgress = true;
                   attempts--;
                   if (attempts === 0) break;
                   await new Promise(r => setTimeout(r, Math.min(5000, config.pollIntervalMs)));
                   continue;
                 }
               } else if (response.data.status) {
-                const lowerStatus = String(response.data.status).toLowerCase();
-                if (lowerStatus === 'valid' || lowerStatus === 'invalid' || lowerStatus === 'partially valid') {
+                const classified = classifySubmissionOverallStatus(response.data.status);
+                if (classified.isFinal) {
                   return {
                     success: true,
-                    status: lowerStatus,
+                    status: classified.canonical,
                     documentDetails: response.data.documentDetails || {},
                     longId: response.data.documentDetails?.longId || 'NA'
                   };
+                }
+                if (classified.isPending) {
+                  sawInProgress = true;
+                  attempts--;
+                  if (attempts === 0) break;
+                  await new Promise(r => setTimeout(r, Math.min(5000, config.pollIntervalMs)));
+                  continue;
                 }
               } else if (response.data.documentDetails || response.data.longId) {
                 return {
@@ -1088,6 +1100,10 @@ class LHDNSubmitter {
           }
         }
 
+        if (sawInProgress) {
+          return { success: false, pending: true, status: 'in_progress' };
+        }
+
         throw lastError || new Error('Failed to get submission details after retries');
       });
 
@@ -1109,3 +1125,5 @@ class LHDNSubmitter {
 
 module.exports = LHDNSubmitter;
 module.exports.getLHDNConfig = getLHDNConfig;
+module.exports.classifySubmissionOverallStatus = classifySubmissionOverallStatus;
+module.exports.normalizeSubmissionOverallStatus = normalizeSubmissionOverallStatus;
