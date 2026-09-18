@@ -54,6 +54,14 @@ const MALAYSIAN_STATE_CODES = new Set([
   '10', '11', '12', '13', '14', '15', '16', '17'
 ]);
 
+// Appendix 1 general TINs: 10 General Public, 20 foreign buyer, 30 foreign supplier, 40 government
+const GENERAL_TINS = new Set([
+  'EI00000000010',
+  'EI00000000020',
+  'EI00000000030',
+  'EI00000000040'
+]);
+
 const FIELD_LIMITS = {
   INVOICE_NO: 50,
   BANK_ACCOUNT: 150,
@@ -125,7 +133,11 @@ const requireAddressValue = (value, fieldName) => {
   return String(value).trim();
 };
 
-const validatePostcode = (postcode, country, fieldName) => {
+const validatePostcode = (postcode, country, fieldName, { allowNa = false } = {}) => {
+  if (allowNa && (isBlank(postcode) || isNaToken(postcode))) {
+    return 'NA';
+  }
+
   const value = requireAddressValue(postcode, fieldName);
   if (isMalaysiaCountry(country)) {
     if (!/^\d{1,5}$/.test(value)) {
@@ -138,7 +150,11 @@ const validatePostcode = (postcode, country, fieldName) => {
   return value;
 };
 
-const validateStateCode = (state, country, fieldName, { isConsolidated = false } = {}) => {
+const validateStateCode = (state, country, fieldName, { isConsolidated = false, allowNa = false } = {}) => {
+  if (allowNa && (isBlank(state) || isNaToken(state))) {
+    return '17';
+  }
+
   const value = requireAddressValue(state, fieldName);
   assertMaxLength(value, FIELD_LIMITS.STATE, fieldName, { allowEmpty: false });
 
@@ -146,7 +162,7 @@ const validateStateCode = (state, country, fieldName, { isConsolidated = false }
     if (!MALAYSIAN_STATE_CODES.has(value)) {
       throw new Error(`${fieldName} must be a valid Malaysia state code (01-17)`);
     }
-    if (value === '17' && !isConsolidated) {
+    if (value === '17' && !isConsolidated && !allowNa) {
       throw new Error(
         `${fieldName}: state code 17 is only allowed for consolidated e-Invoices or addresses outside Malaysia`
       );
@@ -744,15 +760,29 @@ const processExcelData = (rawData) => {
         );
         const supplierCountryCode = requireAddressValue(supplierCountry, 'Supplier country');
 
-        const buyerCity = requireAddressValue(getField(headerRow, '29'), 'Buyer city');
-        const buyerPostcode = validatePostcode(getField(headerRow, '30'), buyerCountry, 'Buyer postcode');
+        const buyerTin = String(headerRow.Buyer || '').trim().toUpperCase();
+        const isGeneralTinBuyer =
+          GENERAL_TINS.has(buyerTin) ||
+          String(getField(headerRow, '36') || '').trim().toUpperCase() === 'GENERAL PUBLIC';
+        const allowBuyerNa = isConsolidated || isGeneralTinBuyer;
+
+        // Buyer city: NA ok for general TIN (10/20/30/40) or class 004. Named buyers still need a real city.
+        const buyerCityRaw = getField(headerRow, '29');
+        const buyerCity = allowBuyerNa && (isBlank(buyerCityRaw) || isNaToken(buyerCityRaw))
+          ? 'NA'
+          : requireAddressValue(buyerCityRaw, 'Buyer city');
+        const buyerPostcode = validatePostcode(getField(headerRow, '30'), buyerCountry, 'Buyer postcode', {
+          allowNa: allowBuyerNa
+        });
         const buyerState = validateStateCode(
           getField(headerRow, '31'),
           buyerCountry,
           'Buyer state',
-          { isConsolidated }
+          { isConsolidated: allowBuyerNa, allowNa: allowBuyerNa }
         );
-        const buyerCountryCode = requireAddressValue(buyerCountry, 'Buyer country');
+        const buyerCountryCode = allowBuyerNa && (isBlank(buyerCountry) || isNaToken(buyerCountry))
+          ? 'NA'
+          : requireAddressValue(buyerCountry, 'Buyer country');
 
         // Delivery/shipping is optional — validate only when address fields are present
         const hasDeliveryAddress = !isBlank(getField(headerRow, '40'))
