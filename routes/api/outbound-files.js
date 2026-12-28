@@ -20,6 +20,16 @@ const NodeCache = require('node-cache');
 const fileCache = new NodeCache({ stdTTL: 900 }); // 15 minutes cache instead of 1 minute
 const { OutboundLoggingService, LOG_TYPES, MODULES, ACTIONS, STATUSES } = require('../../services/outboundLogging-prisma.service');
 const { auth } = require('../../middleware/index-prisma');
+const { ExcelSummaryCache } = require('../../services/excelSummaryCache');
+
+// Kept on disk so a server restart does not re-read every Excel file.
+// Not named .json because nodemon restarts the server when a .json file changes.
+const excelSummaryCache = new ExcelSummaryCache({
+    cacheFile: path.join(__dirname, '../../temp/outbound-excel-summary.cache')
+});
+
+// Longer than the page's own timeout for the list, so the server never gives up first
+const LIST_REQUEST_TIMEOUT_MS = 130 * 1000;
 
 // Add os module to the beginning of the file
 const os = require('os');
@@ -479,7 +489,10 @@ async function readExcelWithLogging(filePath) {
     try {
         // Use a more efficient approach to read Excel files
         // Only read the first sheet and the necessary data
-        const workbook = XLSX.readFile(filePath, {
+        // Reading the bytes asynchronously keeps the server responsive during a scan
+        const fileBuffer = await fsPromises.readFile(filePath);
+        const workbook = XLSX.read(fileBuffer, {
+            type: 'buffer',
             cellFormula: false,      // Don't parse formulas
             cellHTML: false,         // Don't generate HTML
             cellNF: false,           // Don't parse number formats
@@ -565,6 +578,7 @@ async function logError(description, error, options = {}) {
  */
 router.get('/list-all', auth.isApiAuthenticated, async (req, res) => {
     ////console.log('Starting list-all endpoint');
+    req.setTimeout(LIST_REQUEST_TIMEOUT_MS);
 
     const processLog = {
         details: [],
@@ -1986,6 +2000,22 @@ function extractDates(data) {
 }
 
 /**
+ * Read the fields shown in the outbound list from an Excel file
+ */
+async function readExcelSummary(filePath) {
+    const excelData = await readExcelWithLogging(filePath);
+    const dates = extractDates(excelData.dataAsObjects);
+
+    return {
+        buyerInfo: extractBuyerInfo(excelData.dataWithHeaders),
+        supplierInfo: extractSupplierInfo(excelData.dataWithHeaders),
+        issueDate: dates.issueDate,
+        issueTime: dates.issueTime,
+        totalAmount: extractTotalAmount(excelData.dataWithHeaders)
+    };
+}
+
+/**
  *
  * Process individual file
  */
@@ -2039,15 +2069,8 @@ async function processFile(file, dateDir, date, company, type, files, processLog
 
         const submissionStatus = statusMap.get(file) || (invoiceNumber ? statusMap.get(invoiceNumber) : null);
 
-        const excelData = await readExcelWithLogging(filePath);
-        const buyerInfo = extractBuyerInfo(excelData.dataWithHeaders);
-        const supplierInfo = extractSupplierInfo(excelData.dataWithHeaders);
-        const dates = extractDates(excelData.dataAsObjects);
-        const totalAmount = extractTotalAmount(excelData.dataWithHeaders);
-
-        ////console.log('Current Dates:', dates);
-        const issueDate = dates.issueDate;
-        const issueTime = dates.issueTime;
+        const { buyerInfo, supplierInfo, issueDate, issueTime, totalAmount } =
+            await excelSummaryCache.get(filePath, stats, readExcelSummary);
 
         ////console.log('Issue Date:', issueDate);
        // //console.log('Issue Time:', issueTime);
