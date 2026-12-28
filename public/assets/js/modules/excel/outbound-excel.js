@@ -21,6 +21,28 @@ const dataCache = {
     }
 };
 
+// Which card and quick filter each document status belongs to
+const STATUS_GROUPS = {
+    pending: 'pending',
+    submitted: 'submitted',
+    processing: 'submitted',
+    queued: 'submitted',
+    valid: 'submitted',
+    'partially valid': 'submitted',
+    completed: 'submitted',
+    invalid: 'invalid',
+    failed: 'invalid',
+    rejected: 'invalid',
+    cancelled: 'cancelled'
+};
+
+function getStatusGroup(status) {
+    const name = (status || 'Pending').trim().toLowerCase();
+    // The inbound sync can store a reason after the word, such as "Invalid - ..."
+    if (name.startsWith('invalid')) return 'invalid';
+    return STATUS_GROUPS[name] || 'pending';
+}
+
 class ValidationError extends Error {
     constructor(message, validationErrors = [], fileName = null) {
         super(message);
@@ -598,7 +620,10 @@ class InvoiceTableManager {
                     {
                         data: 'status',
                         title: 'STATUS',
-                        render: (data) => this.renderStatus(data)
+                        // Filter on the same groups the cards count, so both always agree
+                        render: (data, type) => type === 'filter'
+                            ? `${getStatusGroup(data)} ${data || ''}`
+                            : this.renderStatus(data)
                     },
                     {
                         data: 'source',
@@ -643,8 +668,7 @@ class InvoiceTableManager {
                     emptyTable: this.getEmptyStateHtml(),
                     zeroRecords: `<div class="text-center">
                     <i class="bi bi-exclamation-triangle" style="font-size: 2em; color: var(--bs-warning);"></i>
-                    <p>No records found. Please try <a href="#" onclick="window.location.reload();">reloading the page</a> to refresh the data.</p>
-                    <p>Try <a href="#" onclick="window.location.reload();">reloading the page</a>. If the issue persists, please contact support.</p>
+                    <p>No documents match this filter. Select <strong>All List</strong> to see every document.</p>
                 </div>`,
                 },
                 processing: true,
@@ -2029,21 +2053,7 @@ class InvoiceTableManager {
         };
 
         files.forEach(file => {
-            switch (file.status?.toLowerCase()) {
-                case 'submitted':
-                case 'completed':
-                    totals.submitted++;
-                    break;
-                case 'invalid':
-                    totals.invalid++;
-                    break;
-                case 'cancelled':
-                    totals.cancelled++;
-                    break;
-                default:
-                    totals.pending++;
-                    break;
-            }
+            totals[getStatusGroup(file.status)]++;
         });
 
         // Update card values
@@ -2286,23 +2296,7 @@ class InvoiceTableManager {
             const data = this.table.row(rowIdx).data();
             totals.total++;
 
-            switch (data.status?.toLowerCase()) {
-                case 'submitted':
-                    totals.submitted++;
-                    break;
-                case 'invalid':
-                    totals.invalid++;
-                    break;
-                case 'cancelled':
-                    totals.cancelled++;
-                    break;
-                case 'pending':
-                    totals.pending++;
-                    break;
-                default:
-                    totals.pending++;
-                    break;
-            }
+            totals[getStatusGroup(data.status)]++;
         });
 
         // Hide all loading spinners and show counts
