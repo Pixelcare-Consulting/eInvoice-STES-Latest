@@ -85,6 +85,7 @@ class InvoiceTableManager {
         this.requestQueue = [];
         this.isRequestInProgress = false;
         this.requestTimeout = 60000; // 60 seconds timeout
+        this.listRequestTimeout = 120000; // The first load reads every Excel file, so allow 2 minutes
         this.maxRetries = 3;
         this.retryDelay = 2000; // 2 seconds
         this.lastRequestTime = 0;
@@ -651,7 +652,7 @@ class InvoiceTableManager {
                 ajax: {
                     url: '/api/outbound-files/list-all', // Default URL
                     method: 'GET',
-                    timeout: self.requestTimeout, // Use instance timeout
+                    timeout: self.listRequestTimeout,
                     xhrFields: {
                         withCredentials: true
                     },
