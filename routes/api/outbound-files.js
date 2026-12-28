@@ -879,21 +879,11 @@ router.get('/list-all', auth.isApiAuthenticated, async (req, res) => {
             }
         }
 
-        // Create a map for latest documents
         ////console.log('Processing latest documents');
-        const latestDocuments = new Map();
+        const latestDocuments = await readLatestDocuments(files, processLog);
 
-        files.forEach(file => {
-            const documentKey = file.invoiceNumber || file.fileName;
-            const existingDoc = latestDocuments.get(documentKey);
-
-            if (!existingDoc || new Date(file.modifiedTime) > new Date(existingDoc.modifiedTime)) {
-                latestDocuments.set(documentKey, file);
-            }
-        });
-
-        // Convert map to array and merge with status
-        const mergedFiles = Array.from(latestDocuments.values()).map(file => {
+        // Merge with status
+        const mergedFiles = latestDocuments.map(file => {
             const status = statusMap.get(file.fileName) || statusMap.get(file.invoiceNumber);
             const fileStatus = status?.SubmissionStatus || 'Pending';
 
@@ -2016,6 +2006,48 @@ async function readExcelSummary(filePath) {
 }
 
 /**
+ * Keep the newest export of each invoice and read its Excel fields.
+ * The same invoice is exported again every few minutes, so older exports are not opened
+ * unless the newer ones cannot be read.
+ */
+async function readLatestDocuments(files, processLog) {
+    const exportsByDocument = new Map();
+    files.forEach(file => {
+        const documentKey = file.invoiceNumber || file.fileName;
+        if (!exportsByDocument.has(documentKey)) exportsByDocument.set(documentKey, []);
+        exportsByDocument.get(documentKey).push(file);
+    });
+
+    const documents = await Promise.all(Array.from(exportsByDocument.values()).map(async fileExports => {
+        fileExports.sort((a, b) => b.modifiedTime - a.modifiedTime);
+
+        for (const file of fileExports) {
+            try {
+                const stats = { size: file.size, mtimeMs: file.modifiedTime.getTime() };
+                const summary = await excelSummaryCache.get(file.filePath, stats, readExcelSummary);
+                return { ...file, ...summary };
+            } catch (error) {
+                console.error(`Error processing file ${file.fileName}:`, error);
+                processLog.summary.valid--;
+                processLog.summary.errors++;
+                processLog.details.push({
+                    file: file.fileName,
+                    valid: false,
+                    error: {
+                        code: 'PROCESSING_ERROR',
+                        message: error.message,
+                        details: error.stack
+                    }
+                });
+            }
+        }
+        return null;
+    }));
+
+    return documents.filter(Boolean);
+}
+
+/**
  *
  * Process individual file
  */
@@ -2069,12 +2101,7 @@ async function processFile(file, dateDir, date, company, type, files, processLog
 
         const submissionStatus = statusMap.get(file) || (invoiceNumber ? statusMap.get(invoiceNumber) : null);
 
-        const { buyerInfo, supplierInfo, issueDate, issueTime, totalAmount } =
-            await excelSummaryCache.get(filePath, stats, readExcelSummary);
-
-        ////console.log('Issue Date:', issueDate);
-       // //console.log('Issue Time:', issueTime);
-
+        // The Excel content is read later, by readLatestDocuments, for the newest export only
         files.push({
             type,
             company,
@@ -2084,15 +2111,10 @@ async function processFile(file, dateDir, date, company, type, files, processLog
             size: stats.size,
             modifiedTime: stats.mtime,
             uploadedDate: stats.birthtime || stats.mtime,
-            issueDate: issueDate,
-            issueTime: issueTime,
             submissionDate: submissionStatus?.DateTimeSent || null,
             lastUpdated: submissionStatus?.DateTimeUpdated || null,
             status: submissionStatus?.SubmissionStatus || 'Pending',
             uuid: submissionStatus?.UUID,
-            buyerInfo,
-            supplierInfo,
-            totalAmount: totalAmount,
             invoiceNumber,
             documentType: docTypes[docType] || 'Unknown',
             documentTypeCode: docType,
@@ -3382,21 +3404,11 @@ router.get('/list-fixed-paths', auth.isApiAuthenticated, async (req, res) => {
             // Continue with partial data if there's an error
         }
 
-        // Create a map for latest documents
         console.log('Processing latest documents');
-        const latestDocuments = new Map();
+        const latestDocuments = await readLatestDocuments(files, processLog);
 
-        files.forEach(file => {
-            const documentKey = file.invoiceNumber || file.fileName;
-            const existingDoc = latestDocuments.get(documentKey);
-
-            if (!existingDoc || new Date(file.modifiedTime) > new Date(existingDoc.modifiedTime)) {
-                latestDocuments.set(documentKey, file);
-            }
-        });
-
-        // Convert map to array and merge with status
-        const mergedFiles = Array.from(latestDocuments.values()).map(file => {
+        // Merge with status
+        const mergedFiles = latestDocuments.map(file => {
             const status = statusMap.get(file.fileName) || statusMap.get(file.invoiceNumber);
             const fileStatus = status?.SubmissionStatus || 'Pending';
 
